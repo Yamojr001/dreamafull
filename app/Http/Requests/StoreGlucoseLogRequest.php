@@ -19,6 +19,9 @@ final class StoreGlucoseLogRequest extends FormRequest
             'value' => ['required', 'numeric'],
             'unit' => ['required', 'in:mmol,mgdl'],
             'context' => ['required', 'in:fasting,after_meal,random,bedtime'],
+            'reading_source' => ['sometimes', 'in:laboratory,meter'],
+            'context_chips' => ['sometimes', 'array'],
+            'context_chips.*' => ['string', 'in:new_meter,not_fasted,ill_today,stressed,travelled'],
             'logged_at' => ['required', 'date', 'before_or_equal:now'],
         ];
     }

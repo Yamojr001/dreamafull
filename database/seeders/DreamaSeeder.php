@@ -17,7 +17,7 @@ final class DreamaSeeder extends Seeder
 {
     public function run(): void
     {
-        foreach (['super_admin', 'clinician', 'analyst', 'support'] as $roleName) {
+        foreach (['super_admin', 'clinician', 'analyst', 'support', 'doctor'] as $roleName) {
             Role::query()->firstOrCreate(['name' => $roleName, 'guard_name' => 'web']);
         }
 
@@ -26,7 +26,7 @@ final class DreamaSeeder extends Seeder
         if (is_file($rulesPath)) {
             /** @var array<string, mixed> $rules */
             $rules = json_decode((string) file_get_contents($rulesPath), true, 512, JSON_THROW_ON_ERROR);
-            RuleVersion::query()->firstOrCreate(
+            RuleVersion::query()->updateOrCreate(
                 ['version' => (string) $rules['version']],
                 [
                     'status' => 'live',
@@ -85,6 +85,29 @@ final class DreamaSeeder extends Seeder
                 );
                 $user->syncRoles([$s['role']]);
             }
+
+            // Seed a dev verified external Doctor account for Doctor Portal testing
+            $docUser = User::query()->firstOrCreate(
+                ['email' => 'doctor@dreama.ng'],
+                [
+                    'name' => 'Dr. Amina Bello',
+                    'username' => 'dr_amina',
+                    'password' => Hash::make('DreamaDoc#2026!'),
+                    'language' => 'en',
+                    'gender' => 'female',
+                    'status' => 'active',
+                ],
+            );
+            $docUser->syncRoles(['doctor']);
+            \App\Models\Doctor::query()->firstOrCreate(
+                ['user_id' => $docUser->id],
+                [
+                    'registration_number' => 'MDCN/2026/00412',
+                    'clinic' => 'Aminu Kano Teaching Hospital',
+                    'status' => 'verified',
+                    'verified_at' => now(),
+                ],
+            );
         }
     }
 }

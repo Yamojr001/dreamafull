@@ -12,15 +12,24 @@ use Illuminate\Support\Str;
 
 final class GlucoseLogService
 {
-    public function __construct(private readonly RuleRepository $rules) {}
+    public function __construct(
+        private readonly RuleRepository $rules,
+        private readonly ChangeCheckinService $checkins,
+    ) {}
 
-    /** @param array{value: float, unit: string, context: string, logged_at: string} $input */
+    /** @param array<string, mixed> $input */
     public function record(User $user, array $input): GlucoseLog
     {
         $ruleSet = $this->rules->currentRuleSet();
         $mgdl = GlucoseUnit::toMgdl((float) $input['value'], (string) $input['unit']);
         $context = (string) $input['context'];
+        $source = (string) ($input['reading_source'] ?? 'meter');
+        $chips = array_values(array_unique(array_filter(
+            (array) ($input['context_chips'] ?? []),
+            static fn ($c): bool => is_string($c) && $c !== '',
+        )));
 
+        // Extreme values ALWAYS alert regardless of context chips (Spec Section 5 & 13)
         $flagged = match (true) {
             $mgdl < $ruleSet->lowAlertMgdl => 'low',
             $mgdl > $ruleSet->highAlertMgdl => 'very_high',
@@ -35,8 +44,10 @@ final class GlucoseLogService
             'original_value' => (float) $input['value'],
             'original_unit' => (string) $input['unit'],
             'context' => $context,
+            'reading_source' => $source,
             'logged_at' => $input['logged_at'],
             'flagged' => $flagged,
+            'context_chips' => $chips !== [] ? $chips : null,
         ]);
 
         if ($flagged === 'low' || $flagged === 'very_high') {
@@ -48,6 +59,9 @@ final class GlucoseLogService
                 'status' => 'open',
             ]);
         }
+
+        $this->checkins->saveReadingChips($user, 'glucose_log', $log->id, $chips);
+        $this->checkins->evaluateAfterGlucoseLog($user, $log, $chips);
 
         return $log;
     }

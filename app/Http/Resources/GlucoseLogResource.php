@@ -20,6 +20,8 @@ final class GlucoseLogResource extends JsonResource
             'original_value' => (float) $this->original_value,
             'original_unit' => $this->original_unit,
             'context' => $this->context,
+            'reading_source' => $this->reading_source ?? 'meter',
+            'context_chips' => $this->context_chips ?? [],
             'logged_at' => $this->logged_at?->toIso8601String(),
             'flagged' => $this->flagged,
         ];

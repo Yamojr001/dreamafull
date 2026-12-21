@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -32,6 +33,10 @@ class User extends Authenticatable
         'status',
         'consent_version',
         'consented_at',
+        'checkins_enabled',
+        'context_survey_consented_at',
+        'consecutive_checkin_skips',
+        'checkin_snoozed_until',
         'two_factor_secret',
         'two_factor_recovery_codes',
         'two_factor_confirmed_at',
@@ -51,6 +56,9 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'consented_at' => 'datetime',
+            'checkins_enabled' => 'boolean',
+            'context_survey_consented_at' => 'datetime',
+            'checkin_snoozed_until' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
             'password' => 'hashed',
             'two_factor_secret' => 'encrypted',
@@ -61,6 +69,41 @@ class User extends Authenticatable
     public function isStaff(): bool
     {
         return $this->hasAnyRole(['super_admin', 'clinician', 'analyst', 'support']);
+    }
+
+    public function isDoctor(): bool
+    {
+        return $this->hasRole('doctor');
+    }
+
+    /** @return HasOne<Doctor, $this> */
+    public function doctor(): HasOne
+    {
+        return $this->hasOne(Doctor::class);
+    }
+
+    /** @return HasMany<ChangeEvent, $this> */
+    public function changeEvents(): HasMany
+    {
+        return $this->hasMany(ChangeEvent::class);
+    }
+
+    /** @return HasMany<LifeEvent, $this> */
+    public function lifeEvents(): HasMany
+    {
+        return $this->hasMany(LifeEvent::class);
+    }
+
+    /** @return HasMany<ReadingContext, $this> */
+    public function readingContexts(): HasMany
+    {
+        return $this->hasMany(ReadingContext::class);
+    }
+
+    /** @return HasMany<Share, $this> */
+    public function shares(): HasMany
+    {
+        return $this->hasMany(Share::class);
     }
 
     /** @return HasMany<Consent, $this> */

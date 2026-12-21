@@ -53,7 +53,30 @@ final class ExportService
                 'created_at' => $o->created_at?->toIso8601String(),
             ])->toArray(),
             'glucose_logs' => $user->glucoseLogs()->latest('logged_at')->get([
-                'value_mgdl', 'original_value', 'original_unit', 'context', 'logged_at', 'flagged',
+                'value_mgdl', 'original_value', 'original_unit', 'context', 'reading_source', 'context_chips', 'logged_at', 'flagged',
+            ])->toArray(),
+            'change_events' => $user->changeEvents()->with('response')->latest()->get()->map(fn ($e) => [
+                'reference_id' => $e->reference_id,
+                'signals' => $e->signals,
+                'label' => $e->label,
+                'status' => $e->status,
+                'answers' => $e->response?->answers,
+                'note' => $e->response?->note,
+                'created_at' => $e->created_at?->toIso8601String(),
+            ])->toArray(),
+            'life_events' => $user->lifeEvents()->latest('started_on')->get()->map(fn ($le) => [
+                'category' => $le->category,
+                'key' => $le->key,
+                'started_on' => $le->started_on?->toDateString(),
+                'note' => $le->note,
+            ])->toArray(),
+            'doctor_shares' => $user->shares()->latest()->get()->map(fn ($s) => [
+                'reference_id' => $s->reference_id,
+                'scope' => $s->scope,
+                'expires_at' => $s->expires_at?->toIso8601String(),
+                'allow_export' => $s->allow_export,
+                'notify_big_changes' => $s->notify_big_changes,
+                'revoked_at' => $s->revoked_at?->toIso8601String(),
             ])->toArray(),
         ];
     }

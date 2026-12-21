@@ -14,8 +14,10 @@ class Consent extends Model
     /** @var list<string> */
     protected $fillable = [
         'user_id',
+        'consent_type',
         'policy_version',
         'accepted_at',
+        'withdrawn_at',
         'ip_hash',
     ];
 
@@ -24,6 +26,7 @@ class Consent extends Model
     {
         return [
             'accepted_at' => 'datetime',
+            'withdrawn_at' => 'datetime',
         ];
     }
 

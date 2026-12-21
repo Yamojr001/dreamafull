@@ -120,6 +120,15 @@ final class AuthController extends Controller
             return response()->json(['message' => 'This account is suspended.'], 403);
         }
 
+        if ($user->isDoctor()) {
+            $doctor = $user->doctor;
+            if ($doctor === null || $doctor->status !== 'verified') {
+                return response()->json([
+                    'message' => 'Your doctor account is awaiting verification by a Dreama administrator.',
+                ], 403);
+            }
+        }
+
         $otpCode = $request->input('otp_code');
         $totp = $request->input('totp_code');
         $backup = $request->input('backup_code');

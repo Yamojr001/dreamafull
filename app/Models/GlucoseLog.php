@@ -16,8 +16,10 @@ class GlucoseLog extends Model
         'original_value',
         'original_unit',
         'context',
+        'reading_source',
         'logged_at',
         'flagged',
+        'context_chips',
     ];
 
     /** @return array<string, string> */
@@ -27,6 +29,7 @@ class GlucoseLog extends Model
             'value_mgdl' => 'float',
             'original_value' => 'float',
             'logged_at' => 'datetime',
+            'context_chips' => 'array',
         ];
     }
 

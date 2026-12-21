@@ -37,6 +37,7 @@ final class UpdateProfileRequest extends FormRequest
             'language' => ['sometimes', 'in:en,ha'],
             'state' => ['sometimes', 'nullable', 'string', 'max:64'],
             'lga' => ['sometimes', 'nullable', 'string', 'max:96'],
+            'checkins_enabled' => ['sometimes', 'boolean'],
         ];
     }
 

@@ -28,6 +28,16 @@ final class UserResource extends JsonResource
             'has_password' => $this->password !== null,
             'consent_version' => $this->consent_version,
             'consented_at' => $this->consented_at?->toIso8601String(),
+            'checkins_enabled' => (bool) ($this->checkins_enabled ?? true),
+            'context_survey_consented' => $this->context_survey_consented_at !== null,
+            'context_survey_consented_at' => $this->context_survey_consented_at?->toIso8601String(),
+            'doctor' => $this->doctor !== null ? [
+                'id' => $this->doctor->id,
+                'registration_number' => $this->doctor->registration_number,
+                'clinic' => $this->doctor->clinic,
+                'status' => $this->doctor->status,
+                'verified_at' => $this->doctor->verified_at?->toIso8601String(),
+            ] : null,
             'roles' => $this->getRoleNames()->values()->all(),
         ];
     }

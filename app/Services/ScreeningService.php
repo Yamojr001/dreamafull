@@ -16,7 +16,10 @@ use Illuminate\Support\Str;
 
 final class ScreeningService
 {
-    public function __construct(private readonly RuleRepository $rules) {}
+    public function __construct(
+        private readonly RuleRepository $rules,
+        private readonly ChangeCheckinService $checkins,
+    ) {}
 
     /**
      * Evaluates a screening via the authoritative DRID engine and persists encrypted answers + result.
@@ -47,11 +50,24 @@ final class ScreeningService
             }
         }
 
+        $chips = array_values(array_filter(
+            (array) ($validatedAnswers['context_chips'] ?? []),
+            static fn ($c): bool => is_string($c) && $c !== '',
+        ));
+
         $enginePayload = $validatedAnswers;
         $enginePayload['ogtt_overall'] = $ogttOverall;
 
-        // Profile analytics fields (state, lga) are NEVER passed into ScreeningInput / ScoringEngine
-        unset($enginePayload['state'], $enginePayload['lga']);
+        // Spec Section 5: entry-time context chips mark glucose reading uncertain (never suppresses extreme alerts)
+        if (in_array('not_fasted', $chips, true)) {
+            $enginePayload['fasted_8h'] = false;
+        }
+        if (in_array('ill_today', $chips, true) || in_array('stressed', $chips, true)) {
+            $enginePayload['reading_context_issue'] = true;
+        }
+
+        // Profile analytics fields (state, lga) and context chips are NEVER scored by ScoringEngine
+        unset($enginePayload['state'], $enginePayload['lga'], $enginePayload['context_chips']);
 
         $engine = new ScoringEngine($ruleSet);
         $result = $engine->evaluate(ScreeningInput::fromArray($enginePayload), $today, $source);
@@ -85,6 +101,9 @@ final class ScreeningService
                 'status' => 'open',
             ]);
         }
+
+        $this->checkins->saveReadingChips($user, 'screening', $screening->id, $chips);
+        $this->checkins->evaluateAfterScreening($user, $screening, $chips);
 
         return $screening;
     }

@@ -43,6 +43,8 @@ final class StoreScreeningRequest extends FormRequest
             "{$prefix}lab_date" => ['nullable', 'date', 'before_or_equal:today'],
             "{$prefix}reading_context_issue" => ['nullable', 'boolean'],
             "{$prefix}reading_source" => ['nullable', 'in:laboratory,meter'],
+            "{$prefix}context_chips" => ['sometimes', 'array'],
+            "{$prefix}context_chips.*" => ['string', 'in:new_meter,not_fasted,ill_today,stressed,travelled'],
             "{$prefix}classic_symptoms" => ['sometimes', 'array'],
             "{$prefix}classic_symptoms.*" => ['in:urination,thirst,weight_loss,hunger'],
             "{$prefix}supporting_symptoms" => ['sometimes', 'array'],
