@@ -34,6 +34,37 @@ final class ProfileController extends Controller
         return new UserResource($user->fresh() ?? $user);
     }
 
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_if($user === null, 401);
+
+        $rules = [
+            'password' => ['required', 'string', 'min:8', 'max:128'],
+        ];
+        if ($user->password !== null) {
+            $rules['current_password'] = ['required', 'string'];
+        }
+
+        $validated = $request->validate($rules, [
+            'password.min' => 'Password must be at least 8 characters long.',
+            'current_password.required' => 'Enter your current password to set a new one.',
+        ]);
+
+        if ($user->password !== null && !\Illuminate\Support\Facades\Hash::check((string) ($validated['current_password'] ?? ''), $user->password)) {
+            return response()->json([
+                'message' => 'Your current password is incorrect.',
+            ], 422);
+        }
+
+        $user->update(['password' => $validated['password']]);
+
+        return response()->json([
+            'password_set' => true,
+            'user' => new UserResource($user->fresh() ?? $user),
+        ]);
+    }
+
     public function export(Request $request): JsonResponse
     {
         $user = $request->user();

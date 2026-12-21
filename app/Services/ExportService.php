@@ -22,9 +22,11 @@ final class ExportService
             'exported_at' => now()->toIso8601String(),
             'profile' => [
                 'name' => $user->name,
+                'username' => $user->username,
                 'phone' => $user->phone,
                 'email' => $user->email,
                 'language' => $user->language,
+                'gender' => $user->gender,
                 'state' => $user->state,
                 'lga' => $user->lga,
                 'consent_version' => $user->consent_version,

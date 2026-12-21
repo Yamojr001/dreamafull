@@ -51,6 +51,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     // Profile & NDPR data rights
     Route::get('/me', [ProfileController::class, 'show']);
     Route::patch('/me', [ProfileController::class, 'update']);
+    Route::post('/me/password', [ProfileController::class, 'updatePassword']);
     Route::get('/me/export', [ProfileController::class, 'export']);
     Route::delete('/me', [ProfileController::class, 'destroy']);
 

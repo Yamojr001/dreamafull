@@ -14,7 +14,8 @@ final class RequestOtpRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'email', 'max:191'],
+            'email' => ['required_without:username', 'nullable', 'email', 'max:191'],
+            'username' => ['required_without:email', 'nullable', 'string', 'regex:/^[a-zA-Z0-9._-]{3,40}$/'],
             'language' => ['sometimes', 'in:en,ha'],
         ];
     }
@@ -23,8 +24,9 @@ final class RequestOtpRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'email.required' => 'Enter your email address to receive a verification code.',
+            'email.required_without' => 'Enter your email address or username to receive a verification code.',
             'email.email' => 'Enter a valid email address (for example amina@example.com).',
+            'username.regex' => 'Usernames must be 3 to 40 characters using letters, numbers, dots, underscores, or hyphens.',
         ];
     }
 }

@@ -33,6 +33,7 @@ final class OtpCodeMail extends Mailable
     public function content(): Content
     {
         return new Content(
+            view: 'emails.otp-code-html',
             text: 'emails.otp-code',
             with: [
                 'code' => $this->code,
