@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Domain\Drid\DecimalMath;
 use App\Domain\Drid\GlucoseUnit;
 use App\Domain\Drid\RuleSet;
 use App\Domain\Drid\ScoringEngine;
@@ -16,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 
 final class RulePublishingService
 {
+    private const LOCKED_REASONS = ['diagnostic_range', 'classic_symptoms', 'sudden_onset', 'symptoms'];
+
     public function __construct(
         private readonly RuleRepository $repository,
         private readonly AuditLogger $audit,
@@ -24,7 +27,6 @@ final class RulePublishingService
     /** @param array<string, mixed> $rules */
     public function createDraft(User $staff, string $version, array $rules): RuleVersion
     {
-        // Validate rules parse cleanly into RuleSet
         RuleSet::fromArray($rules);
 
         $rv = RuleVersion::query()->create([
@@ -115,7 +117,7 @@ final class RulePublishingService
     }
 
     /**
-     * Runs the full dreama-contracts golden fixture suite against candidate rules JSON.
+     * Runs all 184 locked cases in dreama-contracts/fixtures/drid-golden-fixtures.json against candidate rules JSON.
      *
      * @param array<string, mixed> $candidateRules
      * @return array{passed: bool, total: int, failures: list<string>}
@@ -124,96 +126,85 @@ final class RulePublishingService
     {
         $ruleSet = RuleSet::fromArray($candidateRules);
         $engine = new ScoringEngine($ruleSet);
-        $contracts = $this->repository->contractsDir();
+        $path = $this->repository->contractsDir() . '/fixtures/drid-golden-fixtures.json';
+
+        if (!is_file($path)) {
+            return ['passed' => false, 'total' => 0, 'failures' => ['Missing drid-golden-fixtures.json']];
+        }
+
+        /** @var array<string, mixed> $data */
+        $data = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
         $total = 0;
         $failures = [];
 
-        // 1. Units
-        $unitPath = "{$contracts}/fixtures/units/glucose_units.json";
-        if (is_file($unitPath)) {
-            $suite = json_decode((string) file_get_contents($unitPath), true, 512, JSON_THROW_ON_ERROR);
-            foreach ($suite['cases'] as $c) {
-                $total++;
-                $val = (float) $c['value'];
-                $mgdl = GlucoseUnit::toMgdl($val, (string) $c['unit']);
-                if (GlucoseUnit::detect($val) !== $c['expect_detect']
-                    || abs($mgdl - (float) $c['expect_mgdl']) > 0.0001
-                    || GlucoseUnit::plausible($mgdl) !== (bool) $c['expect_plausible']) {
-                    $failures[] = "units::{$c['name']}";
-                }
+        foreach ($data['screening_cases'] as $c) {
+            $total++;
+            $exp = $c['expect'];
+            $res = $engine->evaluate(ScreeningInput::fromArray($c['input']), CarbonImmutable::parse((string) $c['today']));
+            $ok = $res->kind === $exp['kind'];
+
+            if ($ok && $exp['kind'] === 'alert') {
+                $ok = $res->alertType === $exp['alert_type'];
+            } elseif ($ok && $exp['kind'] === 'referral') {
+                $ok = $res->referralReason === $exp['reason'];
+            } elseif ($ok && $exp['kind'] === 'result') {
+                $tierName = $res->tier !== null ? $ruleSet->tierName($res->tier) : null;
+                $filtered = array_values(array_intersect($res->reasons, self::LOCKED_REASONS));
+                $ok = ($res->score === (int) $exp['score'])
+                    && ($tierName === $exp['tier'])
+                    && ($res->confidence === $exp['confidence'])
+                    && ($filtered === $exp['reasons']);
+            }
+            if (!$ok) {
+                $failures[] = "screening::{$c['name']}";
             }
         }
 
-        // 2. OGTT
-        $ogttPath = "{$contracts}/fixtures/ogtt/ogtt_cases.json";
-        if (is_file($ogttPath)) {
-            $suite = json_decode((string) file_get_contents($ogttPath), true, 512, JSON_THROW_ON_ERROR);
-            foreach ($suite['cases'] as $c) {
-                $total++;
-                $exp = $c['expect'];
-                $res = $ruleSet->ogttInterpreter->evaluate(
-                    fastingMgdl: (float) $c['fasting_mgdl'],
-                    twoHourMgdl: isset($c['two_hour_mgdl']) ? (float) $c['two_hour_mgdl'] : null,
-                    elapsedMinutes: isset($c['elapsed_minutes']) ? (int) $c['elapsed_minutes'] : null,
-                    baselineSource: $c['baseline_source'] ?? null,
-                    secondSource: $c['second_source'] ?? null,
-                );
-                if ($res->fasting->wireValue() !== $exp['fasting']
-                    || $res->twoHour?->wireValue() !== $exp['two_hour']
-                    || $res->overall?->wireValue() !== $exp['overall']
-                    || $res->late !== $exp['late']
-                    || $res->indicativeOnly !== $exp['indicative_only']
-                    || $res->baselineStopAlert !== $exp['baseline_stop']) {
-                    $failures[] = "ogtt::{$c['name']}";
-                }
+        foreach ($data['ogtt_cases'] as $c) {
+            $total++;
+            $in = $c['input'];
+            $exp = $c['expect'];
+            $res = $ruleSet->ogttInterpreter->evaluateValues(
+                baselineValue: $in['baseline_value'],
+                baselineUnit: (string) $in['baseline_unit'],
+                secondValue: $in['second_value'] ?? null,
+                secondUnit: isset($in['second_unit']) ? (string) $in['second_unit'] : null,
+                minutesAfterDrink: isset($in['minutes_after_drink']) ? (int) $in['minutes_after_drink'] : null,
+            );
+            $ok = $res->stop === $exp['stop'];
+            if ($ok && $exp['stop'] === null) {
+                $ok = ($res->fasting?->wireValue() === $exp['fasting_category'])
+                    && ($res->twoHour?->wireValue() === $exp['two_hour_category'])
+                    && ($res->overall?->wireValue() === $exp['overall'])
+                    && ($res->late === $exp['late']);
+            }
+            if (!$ok) {
+                $failures[] = "ogtt::{$c['name']}";
             }
         }
 
-        // 3. Screening suites
-        foreach (glob("{$contracts}/fixtures/screening/*.json") ?: [] as $file) {
-            $suite = json_decode((string) file_get_contents($file), true, 512, JSON_THROW_ON_ERROR);
-            $today = CarbonImmutable::parse((string) $suite['today']);
-            foreach ($suite['cases'] as $c) {
-                $total++;
-                $exp = $c['expect'];
-                $res = $engine->evaluate(ScreeningInput::fromArray($c['input']), $today);
-                $actualTier = $res->tier !== null ? $ruleSet->tierName($res->tier) : null;
-
-                $ok = $res->kind === $exp['kind'];
-                if ($ok && array_key_exists('alert_type', $exp)) {
-                    $ok = $res->alertType === $exp['alert_type'];
-                }
-                if ($ok && array_key_exists('referral_type', $exp)) {
-                    $ok = $res->referralType === $exp['referral_type'];
-                }
-                if ($ok && array_key_exists('tier', $exp)) {
-                    $ok = $actualTier === $exp['tier'];
-                }
-                if ($ok && array_key_exists('score', $exp)) {
-                    $ok = $exp['score'] === null
-                        ? $res->score === null
-                        : ($res->score !== null && abs($res->score - (float) $exp['score']) <= 0.0001);
-                }
-                if ($ok && array_key_exists('confidence', $exp)) {
-                    $ok = $res->confidence === $exp['confidence'];
-                }
-                if ($ok && array_key_exists('next_step_key', $exp)) {
-                    $ok = $res->nextStepKey === $exp['next_step_key'];
-                }
-                foreach ($exp['reasons_include'] ?? [] as $r) {
-                    if (!in_array($r, $res->reasons, true)) {
-                        $ok = false;
-                    }
-                }
-                foreach ($exp['reasons_exclude'] ?? [] as $r) {
-                    if (in_array($r, $res->reasons, true)) {
-                        $ok = false;
-                    }
-                }
-
-                if (!$ok) {
-                    $failures[] = basename($file) . "::{$c['name']}";
-                }
+        foreach ($data['unit_detect_cases'] as $c) {
+            $total++;
+            if (GlucoseUnit::detect($c['value']) !== $c['expect']) {
+                $failures[] = "unit_detect::{$c['value']}";
+            }
+        }
+        foreach ($data['convert_cases'] as $c) {
+            $total++;
+            if (GlucoseUnit::toMgdl($c['value'], (string) $c['unit']) !== (int) $c['expect_mgdl']) {
+                $failures[] = "convert::{$c['value']}";
+            }
+        }
+        foreach ($data['plausible_cases'] as $c) {
+            $total++;
+            if (GlucoseUnit::plausible((int) $c['mgdl']) !== (bool) $c['expect']) {
+                $failures[] = "plausible::{$c['mgdl']}";
+            }
+        }
+        foreach ($data['bmi_cases'] as $c) {
+            $total++;
+            if (DecimalMath::bmiTenths($c['weight_kg'], (int) $c['height_cm']) !== (int) $c['expect_bmi_tenths']) {
+                $failures[] = "bmi::{$c['weight_kg']}/{$c['height_cm']}";
             }
         }
 

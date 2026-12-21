@@ -65,15 +65,12 @@ final class SyncService
 
             $deviceTier = $deviceRes['tier'] ?? null;
             $deviceKind = $deviceRes['kind'] ?? null;
-            $deviceScore = isset($deviceRes['score']) && $deviceRes['score'] !== null ? (float) $deviceRes['score'] : null;
-            $serverScore = isset($serverResult['score']) && $serverResult['score'] !== null ? (float) $serverResult['score'] : null;
-
-            $scoreDiff = ($deviceScore === null) !== ($serverScore === null)
-                || ($deviceScore !== null && $serverScore !== null && abs($deviceScore - $serverScore) > 0.01);
+            $deviceScore = isset($deviceRes['score']) && $deviceRes['score'] !== null ? (int) $deviceRes['score'] : null;
+            $serverScore = isset($serverResult['score']) && $serverResult['score'] !== null ? (int) $serverResult['score'] : null;
 
             $changed = ($deviceKind !== $serverResult['kind'])
                 || ($deviceTier !== $serverTier)
-                || $scoreDiff;
+                || ($deviceScore !== $serverScore);
 
             if ($changed) {
                 $screening->update(['provisional_mismatch' => true]);

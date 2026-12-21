@@ -94,7 +94,7 @@ final class ScreeningAndSyncApiTest extends TestCase
             'pregnant_now' => true,
         ])->assertCreated()
             ->assertJsonPath('data.result.kind', 'referral')
-            ->assertJsonPath('data.result.referral_type', 'pregnancy')
+            ->assertJsonPath('data.result.reason', 'pregnancy')
             ->assertJsonPath('data.result.score', null);
 
         $this->postJson('/v1/screenings', [
@@ -140,6 +140,26 @@ final class ScreeningAndSyncApiTest extends TestCase
             ->assertJsonPath('results.0.previous_tier', 'Low')
             ->assertJsonPath('results.0.record.result.tier', 'Very High')
             ->assertJsonPath('results.0.record.provisional_mismatch', true);
+
+        // Worked Example A (DRID v2 locked spec: integer score 95, Very High, Medium)
+        $this->postJson('/v1/screenings', [
+            'diagnosed' => false,
+            'emergency_symptoms' => false,
+            'age_years' => 50,
+            'sex' => 'male',
+            'height_cm' => 170,
+            'weight_kg' => 89.6,
+            'family_history' => 'parent_or_sibling',
+            'systolic' => 135,
+            'diastolic' => 85,
+            'on_bp_medication' => false,
+            'activity_band' => 'under_60',
+            'classic_symptoms' => [],
+            'supporting_symptoms' => [],
+        ])->assertCreated()
+            ->assertJsonPath('data.result.score', 95)
+            ->assertJsonPath('data.result.tier', 'Very High')
+            ->assertJsonPath('data.result.confidence', 'Medium');
 
         // Re-sending same client_uuid is idempotent (no duplicate row)
         $this->postJson('/v1/screenings/sync', $payload)->assertOk();

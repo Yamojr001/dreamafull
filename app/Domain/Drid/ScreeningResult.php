@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace App\Domain\Drid;
 
 /**
- * Keeps tiers as integers 0..3 inside the engine; Response Resources map integers to display words.
+ * Pure integer scoring result (score 0..100, tier 0..3 inside engine).
+ * Response Resources map tier integer to display words ('Low', 'Moderate', 'High', 'Very High').
  */
 final readonly class ScreeningResult
 {
@@ -15,8 +16,8 @@ final readonly class ScreeningResult
         public string $engineVersion,
         public string $source = 'server',
         public ?string $alertType = null,
-        public ?string $referralType = null,
-        public ?float $score = null,
+        public ?string $referralReason = null,
+        public ?int $score = null,
         public ?int $tier = null,
         public ?string $confidence = null,
         public array $reasons = [],
@@ -33,20 +34,20 @@ final readonly class ScreeningResult
         return new self(kind: 'alert', engineVersion: $version, source: $source, alertType: $type);
     }
 
-    public static function referral(string $type, string $nextStepKey, string $version, string $source = 'server'): self
+    public static function referral(string $reason, string $nextStepKey, string $version, string $source = 'server'): self
     {
         return new self(
             kind: 'referral',
             engineVersion: $version,
             source: $source,
-            referralType: $type,
+            referralReason: $reason,
             nextStepKey: $nextStepKey,
         );
     }
 
     /** @param list<string> $reasons */
     public static function make(
-        ?float $score,
+        ?int $score,
         int $tier,
         string $confidence,
         array $reasons,

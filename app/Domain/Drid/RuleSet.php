@@ -4,30 +4,37 @@ declare(strict_types=1);
 
 namespace App\Domain\Drid;
 
+/**
+ * Pure-integer DRID v2.0.0 RuleSet loaded strictly from rules JSON.
+ * Sub-scores are returned in integer tenths (s10: 0, 3, 5, 7, 10) or null.
+ */
 final class RuleSet
 {
     /**
-     * @param array<string, float> $weights
-     * @param list<array{tier: int, max: float, name: string, next_step_key: string}> $tiers
+     * @param array<string, int> $weights
+     * @param list<array{tier: int, max: int, name: string, next_step_key: string}> $tiers
      * @param list<string> $classicSymptomsCatalog
-     * @param array<string, mixed> $subscoreSpecs
+     * @param array<string, mixed> $subscoresS10
      */
     public function __construct(
         public readonly string $version,
         public readonly array $weights,
         public readonly array $tiers,
-        public readonly float $lowAlertMgdl,
-        public readonly float $highAlertMgdl,
-        public readonly float $diagnosticFastingMgdl,
-        public readonly float $diagnosticHba1cPercent,
+        public readonly int $lowAlertMgdl,
+        public readonly int $highAlertMgdl,
+        public readonly int $diagnosticFastingMgdl,
+        public readonly int $diagnosticHba1cTenths,
+        public readonly string $diagnosticOgttOverall,
         public readonly int $diagnosticMinTier,
         public readonly int $labMaxAgeDays,
-        public readonly int $mediumMinAnsweredItems,
+        public readonly int $highConfMinAnswered,
+        public readonly int $mediumConfMinAnswered,
+        public readonly int $mediumConfWithLabMinAnswered,
         public readonly array $classicSymptomsCatalog,
         public readonly int $suddenOnsetMinClassic,
         public readonly int $suddenOnsetTier,
         public readonly string $suddenOnsetNextStepKey,
-        public readonly array $subscoreSpecs,
+        public readonly array $subscoresS10,
         public readonly OgttInterpreter $ogttInterpreter,
     ) {}
 
@@ -36,35 +43,42 @@ final class RuleSet
     {
         $weights = [];
         foreach ($data['weights'] as $k => $v) {
-            $weights[(string) $k] = (float) $v;
+            $weights[(string) $k] = (int) $v;
         }
 
         $tiers = [];
         foreach (array_values($data['tiers']) as $idx => $t) {
             $tiers[] = [
                 'tier' => isset($t['tier']) ? (int) $t['tier'] : $idx,
-                'max' => (float) $t['max'],
+                'max' => (int) $t['max'],
                 'name' => (string) $t['name'],
                 'next_step_key' => (string) ($t['next_step_key'] ?? ''),
             ];
         }
 
+        $diag = (array) ($data['diagnostic_override'] ?? []);
+        $conf = (array) ($data['confidence'] ?? []);
+        $sudden = (array) ($data['sudden_onset'] ?? []);
+
         return new self(
             version: (string) $data['version'],
             weights: $weights,
             tiers: $tiers,
-            lowAlertMgdl: (float) $data['alerts']['low_mgdl'],
-            highAlertMgdl: (float) $data['alerts']['high_mgdl'],
-            diagnosticFastingMgdl: (float) ($data['diagnostic_override']['fasting_glucose_mgdl'] ?? 126.0),
-            diagnosticHba1cPercent: (float) ($data['diagnostic_override']['hba1c_percent'] ?? 6.5),
-            diagnosticMinTier: (int) ($data['diagnostic_override']['min_tier'] ?? 2),
+            lowAlertMgdl: (int) $data['alerts']['low_mgdl'],
+            highAlertMgdl: (int) $data['alerts']['high_mgdl'],
+            diagnosticFastingMgdl: (int) ($diag['fasting_glucose_mgdl'] ?? 126),
+            diagnosticHba1cTenths: (int) ($diag['hba1c_tenths'] ?? 65),
+            diagnosticOgttOverall: (string) ($diag['ogtt_overall'] ?? 'diabetes'),
+            diagnosticMinTier: (int) ($diag['min_tier'] ?? 2),
             labMaxAgeDays: (int) ($data['lab_max_age_days'] ?? 90),
-            mediumMinAnsweredItems: (int) ($data['confidence']['medium_min_answered_items'] ?? 5),
+            highConfMinAnswered: (int) ($conf['high_min_answered'] ?? 5),
+            mediumConfMinAnswered: (int) ($conf['medium_min_answered'] ?? 5),
+            mediumConfWithLabMinAnswered: (int) ($conf['medium_with_lab_min_answered'] ?? 3),
             classicSymptomsCatalog: array_values(array_map('strval', $data['classic_symptoms'] ?? ['urination', 'thirst', 'weight_loss', 'hunger'])),
-            suddenOnsetMinClassic: (int) ($data['sudden_onset']['min_classic'] ?? 2),
-            suddenOnsetTier: (int) ($data['sudden_onset']['tier'] ?? 3),
-            suddenOnsetNextStepKey: (string) ($data['sudden_onset']['next_step_key'] ?? 'see_doctor_24_48h'),
-            subscoreSpecs: (array) ($data['subscores'] ?? []),
+            suddenOnsetMinClassic: (int) ($sudden['min_classic'] ?? 2),
+            suddenOnsetTier: (int) ($sudden['tier'] ?? 3),
+            suddenOnsetNextStepKey: (string) ($sudden['next_step_key'] ?? 'see_doctor_24_48h'),
+            subscoresS10: (array) ($data['subscores_s10'] ?? []),
             ogttInterpreter: OgttInterpreter::fromRulesArray($data['ogtt']),
         );
     }
@@ -83,41 +97,81 @@ final class RuleSet
     }
 
     /**
-     * Evaluates sub-scores strictly from rules JSON. Never reads collect-only fields (cardio_history, state, lga).
+     * Sub-scores in integer tenths (0, 3, 5, 7, 10) or null when not answered.
+     * Matches drid_reference.py subscores(i) exactly. Never reads cardio_history, state, or lga.
      *
-     * @return array<string, ?float>
+     * @return array<string, ?int>
      */
     public function subscores(ScreeningInput $in): array
     {
-        $result = [];
-        foreach ($this->subscoreSpecs as $key => $spec) {
-            if (!is_array($spec) || ($spec['status'] ?? null) === 'PENDING_DRID_V2_SPEC') {
-                continue;
-            }
+        $cfg = $this->subscoresS10;
+        $s = [];
 
-            $type = $spec['type'] ?? null;
-            if ($key === 'prior_high_glucose' && $type === 'enum') {
-                $val = $in->priorHighGlucose;
-                $map = $spec['map'];
-                $result[$key] = ($val !== null && array_key_exists($val, $map) && $map[$val] !== null)
-                    ? (float) $map[$val]
-                    : null;
-            } elseif ($type === 'enum') {
-                $val = $this->enumValueFor($key, $in);
-                $map = $spec['map'];
-                $result[$key] = ($val !== null && array_key_exists($val, $map) && $map[$val] !== null)
-                    ? (float) $map[$val]
-                    : null;
-            } elseif ($type === 'bands') {
-                $num = $this->numericValueFor($key, $in);
-                $result[$key] = $num === null ? null : $this->evalBands($num, $spec['bands']);
+        // 1. Glucose (max of fasting glucose and HbA1c; uncertain fasting glucose still counts in score)
+        $cand = [];
+        $gMg = $in->glucoseMgdl();
+        if ($gMg !== null) {
+            $cand[] = $this->evalThresholds($gMg, $cfg['glucose']['fasting_mgdl']);
+        }
+        $a1c10 = $in->hba1cTenths();
+        if ($a1c10 !== null) {
+            $cand[] = $this->evalThresholds($a1c10, $cfg['glucose']['hba1c_tenths']);
+        }
+        $s['glucose'] = $cand !== [] ? max($cand) : null;
+
+        // 2. Body (max of BMI tenths and sex-specific whole-cm waist)
+        $body = [];
+        if ($in->heightCm !== null && $in->weightKg !== null) {
+            $bmi10 = DecimalMath::bmiTenths($in->weightKg, $in->heightCm);
+            $body[] = $this->evalThresholds($bmi10, $cfg['body']['bmi_tenths']);
+        }
+        if ($in->waistCm !== null) {
+            $waistCfg = $cfg['body']['waist_cm'];
+            $thr = $in->sex === 'male' ? (int) $waistCfg['male_gte'] : (int) $waistCfg['female_gte'];
+            $waistRounded = DecimalMath::roundHalfUpScaled($in->waistCm, 0);
+            $body[] = $waistRounded >= $thr ? (int) $waistCfg['high_s10'] : (int) $waistCfg['low_s10'];
+        }
+        $s['body'] = $body !== [] ? max($body) : null;
+
+        // 3. Family history (unknown -> null)
+        $s['family'] = $this->evalEnum($in->familyHistory, $cfg['family']);
+
+        // 4. Age
+        $s['age'] = $in->ageYears !== null ? $this->evalThresholds($in->ageYears, $cfg['age']) : null;
+
+        // 5. Blood pressure (medication = 10; else requires BOTH systolic & diastolic)
+        $bpCfg = $cfg['bp'];
+        if ($in->onBpMedication === true) {
+            $s['bp'] = (int) $bpCfg['on_medication_s10'];
+        } elseif ($in->systolic !== null && $in->diastolic !== null) {
+            if ($in->systolic >= (int) $bpCfg['high_systolic_gte'] || $in->diastolic >= (int) $bpCfg['high_diastolic_gte']) {
+                $s['bp'] = (int) $bpCfg['high_s10'];
+            } elseif ($in->systolic >= (int) $bpCfg['elevated_systolic_gte']) {
+                $s['bp'] = (int) $bpCfg['elevated_s10'];
+            } else {
+                $s['bp'] = (int) $bpCfg['normal_s10'];
             }
+        } else {
+            $s['bp'] = null;
         }
 
-        return $result;
+        // 6. Activity
+        $s['activity'] = $this->evalEnum($in->activityBand, $cfg['activity']);
+
+        // 7. Female history (female only)
+        if ($in->sex === 'female' && $in->femaleHistory !== null) {
+            $s['female_hx'] = (int) $cfg['female_hx'][$in->femaleHistory ? 'yes' : 'no'];
+        } else {
+            $s['female_hx'] = null;
+        }
+
+        // 8. Prior high glucose (not_sure -> null)
+        $s['prior_high_glucose'] = $this->evalEnum($in->priorHighGlucose, $cfg['prior_high_glucose']);
+
+        return $s;
     }
 
-    public function tierFor(float $score): int
+    public function tierFor(int $score): int
     {
         foreach ($this->tiers as $t) {
             if ($score <= $t['max']) {
@@ -150,58 +204,28 @@ final class RuleSet
         return $this->tiers[array_key_last($this->tiers)]['next_step_key'];
     }
 
-    /**
-     * @param array<string, float> $answered
-     * @return list<string>
-     */
-    public function reasonsFor(array $answered): array
-    {
-        $reasons = [];
-        foreach ($answered as $key => $val) {
-            $spec = $this->subscoreSpecs[$key] ?? null;
-            if (!is_array($spec)) {
-                continue;
-            }
-            $threshold = (float) ($spec['reason_threshold'] ?? 0.5);
-            $reasonKey = $spec['reason_key'] ?? null;
-            if (is_string($reasonKey) && $val >= $threshold) {
-                $reasons[] = $reasonKey;
-            }
-        }
-
-        return $reasons;
-    }
-
-    private function enumValueFor(string $key, ScreeningInput $in): ?string
-    {
-        return match ($key) {
-            'family' => $in->familyHistory,
-            'activity' => $in->activityBand,
-            'female_hx' => ($in->sex === 'female' && $in->femaleHistory !== null) ? ($in->femaleHistory ? 'yes' : 'no') : null,
-            default => null,
-        };
-    }
-
-    private function numericValueFor(string $key, ScreeningInput $in): ?float
-    {
-        return match ($key) {
-            'age' => $in->ageYears !== null ? (float) $in->ageYears : null,
-            'glucose' => $in->readingUncertain() ? null : $in->glucoseMgdl(),
-            default => null,
-        };
-    }
-
-    /** @param list<array<string, mixed>> $bands */
-    private function evalBands(float $value, array $bands): ?float
+    /** @param list<array<string, int>> $bands */
+    private function evalThresholds(int $value, array $bands): int
     {
         foreach ($bands as $band) {
-            $geMin = !isset($band['min']) || $value >= (float) $band['min'];
-            $leMax = !isset($band['max']) || $value <= (float) $band['max'];
-            if ($geMin && $leMax) {
-                return (float) $band['score'];
+            if (isset($band['lt']) && $value < (int) $band['lt']) {
+                return (int) $band['s10'];
+            }
+            if (isset($band['gte']) && $value >= (int) $band['gte']) {
+                return (int) $band['s10'];
             }
         }
 
-        return null;
+        return (int) $bands[array_key_last($bands)]['s10'];
+    }
+
+    /** @param array<string, ?int> $map */
+    private function evalEnum(?string $value, array $map): ?int
+    {
+        if ($value === null || !array_key_exists($value, $map) || $map[$value] === null) {
+            return null;
+        }
+
+        return (int) $map[$value];
     }
 }

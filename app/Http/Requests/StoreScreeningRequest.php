@@ -48,6 +48,7 @@ final class StoreScreeningRequest extends FormRequest
             "{$prefix}supporting_symptoms" => ['sometimes', 'array'],
             "{$prefix}supporting_symptoms.*" => ['in:fatigue,blurred_vision,slow_healing,tingling,infections'],
             "{$prefix}sudden_onset" => ['nullable', 'boolean'],
+            "{$prefix}ogtt_overall" => ['nullable', 'in:normal,prediabetes,diabetes'],
         ];
     }
 

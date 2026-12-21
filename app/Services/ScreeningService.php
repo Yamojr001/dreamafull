@@ -34,16 +34,21 @@ final class ScreeningService
         $ruleSet = $this->rules->currentRuleSet();
         $today = $evaluatedAt ?? CarbonImmutable::now();
 
-        // Check for recent completed diabetes-range OGTT to feed diagnostic override (Section 4.3)
-        $hasDiabetesOgtt = $validatedAnswers['has_diabetes_range_ogtt'] ?? OgttTest::query()
-            ->where('user_id', $user->id)
-            ->where('status', 'completed')
-            ->where('overall_category', 'diabetes')
-            ->where('created_at', '>=', $today->subDays($ruleSet->labMaxAgeDays))
-            ->exists();
+        // Check for recent completed diabetes-range OGTT to feed diagnostic override (Section 7)
+        $ogttOverall = $validatedAnswers['ogtt_overall'] ?? null;
+        if ($ogttOverall === null) {
+            $hasDiabetesOgtt = OgttTest::query()
+                ->where('user_id', $user->id)
+                ->where('status', 'completed')
+                ->where('overall_category', 'diabetes')
+                ->exists();
+            if ($hasDiabetesOgtt) {
+                $ogttOverall = 'diabetes';
+            }
+        }
 
         $enginePayload = $validatedAnswers;
-        $enginePayload['has_diabetes_range_ogtt'] = (bool) $hasDiabetesOgtt;
+        $enginePayload['ogtt_overall'] = $ogttOverall;
 
         // Profile analytics fields (state, lga) are NEVER passed into ScreeningInput / ScoringEngine
         unset($enginePayload['state'], $enginePayload['lga']);
@@ -90,7 +95,7 @@ final class ScreeningService
         return [
             'kind' => $r->kind,
             'alert_type' => $r->alertType,
-            'referral_type' => $r->referralType,
+            'reason' => $r->referralReason,
             'score' => $r->score,
             'tier_index' => $r->tier,
             'confidence' => $r->confidence,

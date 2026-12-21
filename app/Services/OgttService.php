@@ -54,8 +54,8 @@ final class OgttService
         }
 
         $ruleSet = $this->rules->currentRuleSet();
-        $mgdl = GlucoseUnit::toMgdl((float) $input['baseline_value'], (string) $input['baseline_unit']);
-        $stopAlert = $ruleSet->ogttInterpreter->baselineStopAlert($mgdl);
+        $mgdl = GlucoseUnit::toMgdl($input['baseline_value'], (string) $input['baseline_unit']);
+        $stopAlert = $ruleSet->ogttInterpreter->baselineStopAlertType($mgdl);
 
         $baseline = [
             'original_value' => (float) $input['baseline_value'],
@@ -115,15 +115,16 @@ final class OgttService
         }
 
         $ruleSet = $this->rules->currentRuleSet();
-        $baselineMgdl = (float) $test->baseline['value_mgdl'];
-        $secondMgdl = GlucoseUnit::toMgdl((float) $input['second_value'], (string) $input['second_unit']);
+        $secondMgdl = GlucoseUnit::toMgdl($input['second_value'], (string) $input['second_unit']);
         $secondTime = CarbonImmutable::parse((string) $input['second_time']);
         $elapsedMinutes = (int) CarbonImmutable::parse($test->drink_started_at)->diffInMinutes($secondTime, false);
 
-        $eval = $ruleSet->ogttInterpreter->evaluate(
-            fastingMgdl: $baselineMgdl,
-            twoHourMgdl: $secondMgdl,
-            elapsedMinutes: max(0, $elapsedMinutes),
+        $eval = $ruleSet->ogttInterpreter->evaluateValues(
+            baselineValue: $test->baseline['original_value'],
+            baselineUnit: (string) $test->baseline['original_unit'],
+            secondValue: $input['second_value'],
+            secondUnit: (string) $input['second_unit'],
+            minutesAfterDrink: max(0, $elapsedMinutes),
             baselineSource: (string) ($test->baseline['source'] ?? 'laboratory'),
             secondSource: (string) $input['second_source'],
         );

@@ -7,8 +7,8 @@ namespace App\Domain\Drid;
 use Carbon\CarbonImmutable;
 
 /**
- * Pure value object for DRID evaluation.
- * Profile analytics fields (state, lga) are intentionally excluded; cardio_history is never read by ScoringEngine.
+ * Pure value object for DRID v2.0.0 evaluation.
+ * Profile analytics fields (state, lga) are excluded; cardio_history and reading_source are never scored.
  */
 final readonly class ScreeningInput
 {
@@ -22,9 +22,9 @@ final readonly class ScreeningInput
         public ?int $ageYears = null,
         public ?string $sex = null,
         public ?bool $pregnantNow = null,
-        public ?float $heightCm = null,
-        public ?float $weightKg = null,
-        public ?float $waistCm = null,
+        public ?int $heightCm = null,
+        public int|float|string|null $weightKg = null,
+        public int|float|string|null $waistCm = null,
         public ?string $familyHistory = null,
         public ?string $priorHighGlucose = null,
         public ?int $systolic = null,
@@ -33,31 +33,36 @@ final readonly class ScreeningInput
         public ?string $activityBand = null,
         public ?bool $femaleHistory = null,
         public ?string $cardioHistory = null,
-        public ?float $glucoseValue = null,
+        public int|float|string|null $glucoseValue = null,
         public ?string $glucoseUnit = null,
         public ?bool $fasted8h = null,
-        public ?float $hba1cPercent = null,
+        public int|float|string|null $hba1cPercent = null,
         public ?CarbonImmutable $labDate = null,
         public ?bool $readingContextIssue = null,
         public ?string $readingSource = null,
         public array $classicSymptoms = [],
         public array $supportingSymptoms = [],
         public ?bool $suddenOnset = null,
-        public bool $hasDiabetesRangeOgtt = false,
+        public ?string $ogttOverall = null,
     ) {}
 
     /** @param array<string, mixed> $data */
     public static function fromArray(array $data): self
     {
+        $ogttOverall = isset($data['ogtt_overall']) ? (string) $data['ogtt_overall'] : null;
+        if ($ogttOverall === null && !empty($data['has_diabetes_range_ogtt'])) {
+            $ogttOverall = 'diabetes';
+        }
+
         return new self(
             diagnosed: (bool) ($data['diagnosed'] ?? false),
             emergencySymptoms: (bool) ($data['emergency_symptoms'] ?? false),
             ageYears: isset($data['age_years']) ? (int) $data['age_years'] : null,
             sex: isset($data['sex']) ? (string) $data['sex'] : null,
             pregnantNow: array_key_exists('pregnant_now', $data) && $data['pregnant_now'] !== null ? (bool) $data['pregnant_now'] : null,
-            heightCm: isset($data['height_cm']) ? (float) $data['height_cm'] : null,
-            weightKg: isset($data['weight_kg']) ? (float) $data['weight_kg'] : null,
-            waistCm: isset($data['waist_cm']) ? (float) $data['waist_cm'] : null,
+            heightCm: isset($data['height_cm']) ? DecimalMath::roundHalfUpScaled($data['height_cm'], 0) : null,
+            weightKg: $data['weight_kg'] ?? null,
+            waistCm: $data['waist_cm'] ?? null,
             familyHistory: isset($data['family_history']) ? (string) $data['family_history'] : null,
             priorHighGlucose: isset($data['prior_high_glucose']) ? (string) $data['prior_high_glucose'] : null,
             systolic: isset($data['systolic']) ? (int) $data['systolic'] : null,
@@ -66,21 +71,21 @@ final readonly class ScreeningInput
             activityBand: isset($data['activity_band']) ? (string) $data['activity_band'] : null,
             femaleHistory: array_key_exists('female_history', $data) && $data['female_history'] !== null ? (bool) $data['female_history'] : null,
             cardioHistory: isset($data['cardio_history']) ? (string) $data['cardio_history'] : null,
-            glucoseValue: isset($data['glucose_value']) ? (float) $data['glucose_value'] : null,
+            glucoseValue: $data['glucose_value'] ?? null,
             glucoseUnit: isset($data['glucose_unit']) ? (string) $data['glucose_unit'] : null,
             fasted8h: array_key_exists('fasted_8h', $data) && $data['fasted_8h'] !== null ? (bool) $data['fasted_8h'] : null,
-            hba1cPercent: isset($data['hba1c_percent']) ? (float) $data['hba1c_percent'] : null,
-            labDate: isset($data['lab_date']) ? CarbonImmutable::parse((string) $data['lab_date']) : null,
+            hba1cPercent: $data['hba1c_percent'] ?? null,
+            labDate: isset($data['lab_date']) ? CarbonImmutable::parse((string) $data['lab_date'])->startOfDay() : null,
             readingContextIssue: array_key_exists('reading_context_issue', $data) && $data['reading_context_issue'] !== null ? (bool) $data['reading_context_issue'] : null,
             readingSource: isset($data['reading_source']) ? (string) $data['reading_source'] : null,
             classicSymptoms: array_values(array_map('strval', $data['classic_symptoms'] ?? [])),
             supportingSymptoms: array_values(array_map('strval', $data['supporting_symptoms'] ?? [])),
             suddenOnset: array_key_exists('sudden_onset', $data) && $data['sudden_onset'] !== null ? (bool) $data['sudden_onset'] : null,
-            hasDiabetesRangeOgtt: (bool) ($data['has_diabetes_range_ogtt'] ?? false),
+            ogttOverall: $ogttOverall,
         );
     }
 
-    public function glucoseMgdl(): ?float
+    public function glucoseMgdl(): ?int
     {
         if ($this->glucoseValue === null || $this->glucoseUnit === null) {
             return null;
@@ -89,29 +94,26 @@ final readonly class ScreeningInput
         return GlucoseUnit::toMgdl($this->glucoseValue, $this->glucoseUnit);
     }
 
-    public function readingUncertain(): bool
+    public function hba1cTenths(): ?int
     {
-        return $this->readingContextIssue === true;
+        if ($this->hba1cPercent === null) {
+            return null;
+        }
+
+        return DecimalMath::hba1cTenths($this->hba1cPercent);
     }
 
-    public function hasRecentLab(CarbonImmutable $today, int $maxAgeDays): bool
+    /**
+     * Matches drid_reference.py glucose_uncertain(i):
+     * Uncertain when fasted_8h is not true (including null) OR reading_context_issue is true.
+     * Note: HbA1c is NEVER uncertain.
+     */
+    public function glucoseUncertain(): bool
     {
-        $hasLabVal = $this->glucoseMgdl() !== null || $this->hba1cPercent !== null;
-        if (!$hasLabVal || $this->readingUncertain() || $this->labDate === null) {
+        if ($this->glucoseValue === null) {
             return false;
         }
 
-        $ageDays = $this->labDate->diffInDays($today, false);
-
-        return $ageDays >= 0 && $ageDays <= $maxAgeDays;
-    }
-
-    public function inDiagnosticRange(float $fastingThreshold = 126.0, float $hba1cThreshold = 6.5): bool
-    {
-        $g = $this->glucoseMgdl();
-        $fastingDiag = $g !== null && $this->fasted8h === true && $g >= $fastingThreshold;
-        $hba1cDiag = $this->hba1cPercent !== null && $this->hba1cPercent >= $hba1cThreshold;
-
-        return $fastingDiag || $hba1cDiag || $this->hasDiabetesRangeOgtt;
+        return ($this->fasted8h !== true) || ($this->readingContextIssue === true);
     }
 }

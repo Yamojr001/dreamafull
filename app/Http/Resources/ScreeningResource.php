@@ -32,7 +32,7 @@ final class ScreeningResource extends JsonResource
             'result' => [
                 'kind' => $res['kind'] ?? $this->kind,
                 'alert_type' => $res['alert_type'] ?? null,
-                'referral_type' => $res['referral_type'] ?? null,
+                'reason' => $res['reason'] ?? null,
                 'score' => $res['score'] ?? null,
                 'tier' => $tierWord,
                 'confidence' => $res['confidence'] ?? $this->confidence,
