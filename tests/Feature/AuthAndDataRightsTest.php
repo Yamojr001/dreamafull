@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Events\OtpCodeGenerated;
+use App\Mail\OtpCodeMail;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\TotpVerifier;
 use Database\Seeders\DreamaSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 final class AuthAndDataRightsTest extends TestCase
@@ -23,22 +25,34 @@ final class AuthAndDataRightsTest extends TestCase
         $this->seed(DreamaSeeder::class);
     }
 
-    public function test_member_otp_signup_consent_profile_export_and_ndpr_delete(): void
+    public function test_member_email_otp_signup_consent_profile_export_and_ndpr_delete(): void
     {
+        Mail::fake();
         $capturedCode = null;
         Event::listen(OtpCodeGenerated::class, function (OtpCodeGenerated $event) use (&$capturedCode): void {
             $capturedCode = $event->plainCode;
         });
 
+        // Phone-only OTP request is rejected (email OTP only)
         $this->postJson('/v1/auth/request-otp', [
             'phone' => '+2348031234567',
+            'language' => 'ha',
+        ])->assertStatus(422)->assertJsonValidationErrors(['email']);
+
+        $this->postJson('/v1/auth/request-otp', [
+            'email' => 'amina.yusuf@example.com',
             'language' => 'ha',
         ])->assertOk()->assertJsonPath('sent', true);
 
         $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $capturedCode);
+        Mail::assertSent(OtpCodeMail::class, function (OtpCodeMail $mail) use ($capturedCode): bool {
+            return $mail->hasTo('amina.yusuf@example.com')
+                && $mail->code === $capturedCode
+                && $mail->language === 'ha';
+        });
 
         $verify = $this->postJson('/v1/auth/verify-otp', [
-            'phone' => '+2348031234567',
+            'email' => 'amina.yusuf@example.com',
             'code' => $capturedCode,
             'language' => 'ha',
         ])->assertOk()->assertJsonPath('requires_two_factor', false);
@@ -67,7 +81,7 @@ final class AuthAndDataRightsTest extends TestCase
 
         // Request deletion (NDPR right to erasure; sync queue in tests executes immediately)
         $this->deleteJson('/v1/me', [], $headers)->assertStatus(202);
-        $this->assertDatabaseMissing('users', ['phone' => '+2348031234567']);
+        $this->assertDatabaseMissing('users', ['email' => 'amina.yusuf@example.com']);
     }
 
     public function test_staff_two_step_signin_requires_totp_or_backup_code_and_writes_audit_log(): void

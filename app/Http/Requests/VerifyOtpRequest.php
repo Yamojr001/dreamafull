@@ -14,8 +14,7 @@ final class VerifyOtpRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'phone' => ['required_without:email', 'nullable', 'string', 'max:32'],
-            'email' => ['required_without:phone', 'nullable', 'email', 'max:191'],
+            'email' => ['required', 'email', 'max:191'],
             'code' => ['required', 'string', 'regex:/^[0-9]{6}$/'],
             'language' => ['sometimes', 'in:en,ha'],
         ];
@@ -25,7 +24,9 @@ final class VerifyOtpRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'code.regex' => 'Enter the 6-digit verification code sent to you.',
+            'email.required' => 'Enter the email address where your verification code was sent.',
+            'email.email' => 'Enter a valid email address.',
+            'code.regex' => 'Enter the 6-digit verification code sent to your email.',
         ];
     }
 }

@@ -28,7 +28,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(OgttTest::class, OgttTestPolicy::class);
 
         RateLimiter::for('otp', function (Request $request): Limit {
-            $id = (string) ($request->input('phone') ?? $request->input('email') ?? $request->ip());
+            $id = (string) ($request->input('email') ?? $request->ip());
 
             return Limit::perMinutes(15, 5)->by('otp:' . sha1(strtolower($id)));
         });

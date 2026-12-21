@@ -10,6 +10,7 @@ use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RequestOtpRequest;
 use App\Http\Requests\VerifyOtpRequest;
 use App\Http\Resources\UserResource;
+use App\Mail\OtpCodeMail;
 use App\Models\OtpCode;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -18,6 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 
 final class AuthController extends Controller
 {
@@ -25,10 +27,9 @@ final class AuthController extends Controller
 
     public function requestOtp(RequestOtpRequest $request): JsonResponse
     {
-        $phone = $request->input('phone');
-        $email = $request->input('email');
-        $channel = $phone !== null ? 'sms' : 'email';
-        $destination = strtolower(trim((string) ($phone ?? $email)));
+        $channel = 'email';
+        $destination = strtolower(trim((string) $request->input('email')));
+        $language = (string) $request->input('language', 'en');
         $identifierHash = hash('sha256', "{$channel}:{$destination}");
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
@@ -39,7 +40,8 @@ final class AuthController extends Controller
             'expires_at' => now()->addMinutes(10),
         ]);
 
-        OtpCodeGenerated::dispatch($channel, $destination, $code, (string) $request->input('language', 'en'));
+        Mail::to($destination)->send(new OtpCodeMail($code, $language, 10));
+        OtpCodeGenerated::dispatch($channel, $destination, $code, $language);
 
         return response()->json([
             'sent' => true,
@@ -49,10 +51,8 @@ final class AuthController extends Controller
 
     public function verifyOtp(VerifyOtpRequest $request): JsonResponse
     {
-        $phone = $request->input('phone');
-        $email = $request->input('email');
-        $channel = $phone !== null ? 'sms' : 'email';
-        $destination = strtolower(trim((string) ($phone ?? $email)));
+        $channel = 'email';
+        $destination = strtolower(trim((string) $request->input('email')));
         $identifierHash = hash('sha256', "{$channel}:{$destination}");
 
         $otp = OtpCode::query()
@@ -72,15 +72,10 @@ final class AuthController extends Controller
 
         $otp->update(['consumed_at' => now()]);
 
-        $user = $channel === 'sms'
-            ? User::query()->firstOrCreate(
-                ['phone' => $destination],
-                ['language' => (string) $request->input('language', 'en'), 'status' => 'active'],
-            )
-            : User::query()->firstOrCreate(
-                ['email' => $destination],
-                ['language' => (string) $request->input('language', 'en'), 'status' => 'active'],
-            );
+        $user = User::query()->firstOrCreate(
+            ['email' => $destination],
+            ['language' => (string) $request->input('language', 'en'), 'status' => 'active'],
+        );
 
         if ($user->status !== 'active') {
             return response()->json(['message' => 'This account is suspended. Contact support.'], 403);
