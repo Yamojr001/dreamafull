@@ -17,7 +17,7 @@ final class DreamaSeeder extends Seeder
 {
     public function run(): void
     {
-        foreach (['super_admin', 'clinician', 'analyst', 'support', 'doctor'] as $roleName) {
+        foreach (['super_admin', 'admin', 'clinician', 'analyst', 'support', 'doctor'] as $roleName) {
             Role::query()->firstOrCreate(['name' => $roleName, 'guard_name' => 'web']);
         }
 

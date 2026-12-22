@@ -153,4 +153,96 @@ final class AdminRbacAndRulePublishingTest extends TestCase
         }
         $this->assertTrue($dbDeleteBlocked);
     }
+
+    public function test_super_admin_manages_staff_and_admin_role_has_all_access_except_user_management(): void
+    {
+        $superAdmin = User::query()->where('email', 'superadmin@dreama.ng')->firstOrFail();
+        $support = User::query()->where('email', 'support@dreama.ng')->firstOrFail();
+        $member = User::factory()->create(['email' => 'member.promote@example.com', 'password' => null]);
+
+        // Support can view users read-only, but CANNOT create staff or edit roles/status
+        Sanctum::actingAs($support);
+        $this->getJson('/v1/admin/users')->assertOk();
+        $this->postJson('/v1/admin/users', [
+            'name' => 'Unauthorized',
+            'email' => 'nope@dreama.ng',
+            'password' => 'StrongPass#123',
+            'roles' => ['admin'],
+        ])->assertForbidden();
+        $this->patchJson("/v1/admin/users/{$member->id}/roles", ['roles' => ['admin']])->assertForbidden();
+        $this->patchJson("/v1/admin/users/{$member->id}/status", ['status' => 'suspended'])->assertForbidden();
+
+        // Super admin creates a new Admin (staff) account
+        Sanctum::actingAs($superAdmin);
+        $created = $this->postJson('/v1/admin/users', [
+            'name' => 'Ibrahim Ops',
+            'email' => 'ops.admin@dreama.ng',
+            'username' => 'ibrahim_ops',
+            'password' => 'OpsAdmin#2026!',
+            'roles' => ['admin'],
+        ])->assertCreated();
+
+        $created->assertJsonPath('email', 'ops.admin@dreama.ng');
+        $created->assertJsonPath('roles.0', 'admin');
+        $created->assertJsonPath('has_password', true);
+        $adminId = (int) $created->json('id');
+
+        $this->assertDatabaseHas('audit_logs', [
+            'staff_id' => $superAdmin->id,
+            'action' => 'staff.created',
+            'target' => "user:{$adminId}",
+        ]);
+
+        // The new Admin has ALL admin access EXCEPT user management
+        $opsAdmin = User::query()->findOrFail($adminId);
+        Sanctum::actingAs($opsAdmin);
+        $this->getJson('/v1/admin/overview')->assertOk();
+        $this->getJson('/v1/admin/screenings')->assertOk();
+        $this->getJson('/v1/admin/ogtt')->assertOk();
+        $this->getJson('/v1/admin/changes/overview')->assertOk();
+        $this->getJson('/v1/admin/doctors')->assertOk();
+        $this->getJson('/v1/admin/alerts')->assertOk();
+        $this->getJson('/v1/admin/messages')->assertOk();
+        $this->getJson('/v1/admin/rules')->assertOk();
+        $this->getJson('/v1/admin/audit-log')->assertOk();
+        $this->postJson('/v1/admin/reports', ['type' => 'screening_summary'])->assertStatus(202);
+
+        // Admin is strictly blocked from user management
+        $this->getJson('/v1/admin/users')->assertForbidden();
+        $this->postJson('/v1/admin/users', [
+            'name' => 'Blocked',
+            'email' => 'blocked@dreama.ng',
+            'password' => 'StrongPass#123',
+            'roles' => ['analyst'],
+        ])->assertForbidden();
+        $this->patchJson("/v1/admin/users/{$member->id}/roles", ['roles' => ['analyst']])->assertForbidden();
+        $this->patchJson("/v1/admin/users/{$member->id}/status", ['status' => 'suspended'])->assertForbidden();
+
+        // Super admin promotes an OTP-only member to Admin and sets initial password
+        Sanctum::actingAs($superAdmin);
+        $this->patchJson("/v1/admin/users/{$member->id}/roles", [
+            'roles' => ['admin'],
+            'password' => 'Promoted#2026!',
+        ])->assertOk()
+            ->assertJsonPath('roles.0', 'admin')
+            ->assertJsonPath('has_password', true);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'staff_id' => $superAdmin->id,
+            'action' => 'user.roles_updated',
+            'target' => "user:{$member->id}",
+        ]);
+
+        // Last super_admin cannot demote or suspend themselves
+        $this->patchJson("/v1/admin/users/{$superAdmin->id}/roles", ['roles' => ['admin']])->assertStatus(422);
+        $this->patchJson("/v1/admin/users/{$superAdmin->id}/status", ['status' => 'suspended'])->assertStatus(422);
+
+        // Super admin can suspend and reactivate another user (revoking tokens on suspend)
+        $opsAdmin->createToken('test-session');
+        $this->assertSame(1, $opsAdmin->tokens()->count());
+        $this->patchJson("/v1/admin/users/{$opsAdmin->id}/status", ['status' => 'suspended'])
+            ->assertOk()
+            ->assertJsonPath('status', 'suspended');
+        $this->assertSame(0, $opsAdmin->fresh()->tokens()->count());
+    }
 }

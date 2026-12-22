@@ -177,7 +177,7 @@ final class AdminChangesAnalyticsService
 
         // Clinician reviewer & super_admin receive de-identified event rows (reference_id, age_band, state, signal, structured factor_keys — NEVER free text).
         // Analyst receives strictly aggregated data ONLY (zero reference_ids, zero free text).
-        if ($staff->hasAnyRole(['clinician', 'super_admin'])) {
+        if ($staff->hasAnyRole(['clinician', 'super_admin', 'admin'])) {
             $payload['deidentified_events'] = $events->take(50)->map(fn (ChangeEvent $e) => [
                 'reference_id' => $e->reference_id,
                 'age_band' => $e->age_band,

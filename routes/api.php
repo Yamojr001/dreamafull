@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminChangesController;
 use App\Http\Controllers\Api\V1\Admin\AdminMessageController;
 use App\Http\Controllers\Api\V1\Admin\AdminOverviewController;
 use App\Http\Controllers\Api\V1\Admin\AdminRuleController;
+use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ChangeCheckinController;
 use App\Http\Controllers\Api\V1\ConsentController;
@@ -93,7 +94,10 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/ogtt', [AdminOverviewController::class, 'ogtt']);
         Route::get('/alerts', [AdminOverviewController::class, 'alerts']);
         Route::patch('/alerts/{id}', [AdminOverviewController::class, 'reviewAlert']);
-        Route::get('/users', [AdminOverviewController::class, 'users']);
+        Route::get('/users', [AdminUserController::class, 'index']);
+        Route::post('/users', [AdminUserController::class, 'store']);
+        Route::patch('/users/{id}/roles', [AdminUserController::class, 'updateRoles']);
+        Route::patch('/users/{id}/status', [AdminUserController::class, 'updateStatus']);
 
         Route::get('/changes/overview', [AdminChangesController::class, 'overview']);
         Route::get('/changes/factors', [AdminChangesController::class, 'factors']);

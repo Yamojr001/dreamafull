@@ -68,7 +68,7 @@ class User extends Authenticatable
 
     public function isStaff(): bool
     {
-        return $this->hasAnyRole(['super_admin', 'clinician', 'analyst', 'support']);
+        return $this->hasAnyRole(['super_admin', 'admin', 'clinician', 'analyst', 'support']);
     }
 
     public function isDoctor(): bool

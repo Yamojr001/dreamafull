@@ -51,7 +51,7 @@ final class AdminChangesController extends Controller
     {
         $staff = $request->user();
         abort_if($staff === null, 401);
-        abort_unless($staff->hasAnyRole(['super_admin', 'clinician']), 403, 'Only clinicians and super admins may review doctor registrations.');
+        abort_unless($staff->hasAnyRole(['super_admin', 'admin', 'clinician']), 403, 'Only clinicians and admins may review doctor registrations.');
 
         $rows = Doctor::query()
             ->with('user')
@@ -76,7 +76,7 @@ final class AdminChangesController extends Controller
     {
         $staff = $request->user();
         abort_if($staff === null, 401);
-        abort_unless($staff->hasAnyRole(['super_admin', 'clinician']), 403, 'Only clinicians and super admins may verify doctors.');
+        abort_unless($staff->hasAnyRole(['super_admin', 'admin', 'clinician']), 403, 'Only clinicians and admins may verify doctors.');
 
         $doctor = Doctor::query()->findOrFail($id);
         $validated = $request->validate([
@@ -105,7 +105,7 @@ final class AdminChangesController extends Controller
         $staff = $request->user();
         abort_if($staff === null, 401);
         // Spec Section 7: Support has NO access to survey data
-        abort_unless($staff->hasAnyRole(['super_admin', 'clinician', 'analyst']), 403, 'Your role does not have access to Change Check-in analytics.');
+        abort_unless($staff->hasAnyRole(['super_admin', 'admin', 'clinician', 'analyst']), 403, 'Your role does not have access to Change Check-in analytics.');
 
         return $staff;
     }
