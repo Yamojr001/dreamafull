@@ -17,7 +17,14 @@ use PHPUnit\Framework\TestCase;
  */
 final class DridGoldenTest extends TestCase
 {
-    private const LOCKED_REASONS = ['diagnostic_range', 'classic_symptoms', 'sudden_onset', 'symptoms'];
+    private const LOCKED_REASONS = [
+        'diagnostic_range',
+        'prediabetes_range',
+        'random_high_with_symptoms',
+        'classic_symptoms',
+        'sudden_onset',
+        'symptoms',
+    ];
 
     private RuleSet $rules;
     private ScoringEngine $engine;

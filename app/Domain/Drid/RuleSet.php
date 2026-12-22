@@ -20,12 +20,20 @@ final class RuleSet
         public readonly string $version,
         public readonly array $weights,
         public readonly array $tiers,
+        public readonly int $severeLowAlertMgdl,
         public readonly int $lowAlertMgdl,
         public readonly int $highAlertMgdl,
         public readonly int $diagnosticFastingMgdl,
         public readonly int $diagnosticHba1cTenths,
         public readonly string $diagnosticOgttOverall,
         public readonly int $diagnosticMinTier,
+        public readonly int $fastingElevatedMgdl,
+        public readonly int $fastingElevatedMinTier,
+        public readonly string $ogttImpairedOverall,
+        public readonly int $ogttImpairedMinTier,
+        public readonly int $randomWithSymptomsMgdl,
+        public readonly int $randomWithSymptomsMinTier,
+        public readonly int $randomSuddenOnsetTier,
         public readonly int $labMaxAgeDays,
         public readonly int $highConfMinAnswered,
         public readonly int $mediumConfMinAnswered,
@@ -57,6 +65,7 @@ final class RuleSet
         }
 
         $diag = (array) ($data['diagnostic_override'] ?? []);
+        $gOv = (array) ($data['glucose_overrides'] ?? []);
         $conf = (array) ($data['confidence'] ?? []);
         $sudden = (array) ($data['sudden_onset'] ?? []);
 
@@ -64,12 +73,20 @@ final class RuleSet
             version: (string) $data['version'],
             weights: $weights,
             tiers: $tiers,
+            severeLowAlertMgdl: (int) ($data['alerts']['severe_low_mgdl'] ?? 54),
             lowAlertMgdl: (int) $data['alerts']['low_mgdl'],
             highAlertMgdl: (int) $data['alerts']['high_mgdl'],
             diagnosticFastingMgdl: (int) ($diag['fasting_glucose_mgdl'] ?? 126),
             diagnosticHba1cTenths: (int) ($diag['hba1c_tenths'] ?? 65),
             diagnosticOgttOverall: (string) ($diag['ogtt_overall'] ?? 'diabetes'),
             diagnosticMinTier: (int) ($diag['min_tier'] ?? 2),
+            fastingElevatedMgdl: (int) ($gOv['fasting_elevated_mgdl'] ?? 100),
+            fastingElevatedMinTier: (int) ($gOv['fasting_elevated_min_tier'] ?? 1),
+            ogttImpairedOverall: (string) ($gOv['ogtt_impaired_overall'] ?? 'prediabetes'),
+            ogttImpairedMinTier: (int) ($gOv['ogtt_impaired_min_tier'] ?? 1),
+            randomWithSymptomsMgdl: (int) ($gOv['random_with_symptoms_mgdl'] ?? 200),
+            randomWithSymptomsMinTier: (int) ($gOv['random_with_symptoms_min_tier'] ?? 2),
+            randomSuddenOnsetTier: (int) ($gOv['random_sudden_onset_tier'] ?? 3),
             labMaxAgeDays: (int) ($data['lab_max_age_days'] ?? 90),
             highConfMinAnswered: (int) ($conf['high_min_answered'] ?? 5),
             mediumConfMinAnswered: (int) ($conf['medium_min_answered'] ?? 5),
@@ -79,7 +96,10 @@ final class RuleSet
             suddenOnsetTier: (int) ($sudden['tier'] ?? 3),
             suddenOnsetNextStepKey: (string) ($sudden['next_step_key'] ?? 'see_doctor_24_48h'),
             subscoresS10: (array) ($data['subscores_s10'] ?? []),
-            ogttInterpreter: OgttInterpreter::fromRulesArray($data['ogtt']),
+            ogttInterpreter: OgttInterpreter::fromRulesArray(
+                $data['ogtt'],
+                (int) ($data['alerts']['severe_low_mgdl'] ?? 54),
+            ),
         );
     }
 

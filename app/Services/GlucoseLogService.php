@@ -51,11 +51,14 @@ final class GlucoseLogService
         ]);
 
         if ($flagged === 'low' || $flagged === 'very_high') {
+            $alertType = $mgdl < $ruleSet->severeLowAlertMgdl
+                ? 'severe_hypoglycemia'
+                : ($flagged === 'low' ? 'hypoglycemia' : 'severe_hyperglycemia');
             Alert::query()->create([
                 'reference_id' => 'GL-' . strtoupper(Str::random(8)),
                 'source_type' => 'glucose_log',
                 'source_id' => $log->id,
-                'type' => $flagged === 'low' ? 'hypoglycemia' : 'severe_hyperglycemia',
+                'type' => $alertType,
                 'status' => 'open',
             ]);
         }

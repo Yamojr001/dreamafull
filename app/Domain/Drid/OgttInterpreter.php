@@ -34,11 +34,12 @@ final class OgttInterpreter
         private int $twoHourDiabetes = 200,
         private int $lateAfterMinutes = 130,
         private int $baselineStopLow = 70,
+        private int $baselineStopSevereLow = 54,
         private int $baselineStopHigh = 250,
     ) {}
 
     /** @param array<string, mixed> $ogtt */
-    public static function fromRulesArray(array $ogtt): self
+    public static function fromRulesArray(array $ogtt, int $severeLowMgdl = 54): self
     {
         return new self(
             fastingPrediabetes: (int) $ogtt['fasting'][0],
@@ -47,6 +48,7 @@ final class OgttInterpreter
             twoHourDiabetes: (int) $ogtt['two_hour'][1],
             lateAfterMinutes: (int) ($ogtt['late_after_minutes'] ?? (120 + (int) ($ogtt['late_minutes'] ?? 10))),
             baselineStopLow: (int) ($ogtt['baseline_stop_low_mgdl'] ?? 70),
+            baselineStopSevereLow: $severeLowMgdl,
             baselineStopHigh: (int) ($ogtt['baseline_stop_high_mgdl'] ?? 250),
         );
     }
@@ -65,6 +67,10 @@ final class OgttInterpreter
 
     public function baselineStopAlertType(int $fastingMgdl): ?string
     {
+        if ($fastingMgdl < $this->baselineStopSevereLow) {
+            return 'severe_hypoglycemia';
+        }
+
         return match ($this->baselineStop($fastingMgdl)) {
             'low' => 'hypoglycemia',
             'high' => 'severe_hyperglycemia',

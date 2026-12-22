@@ -31,6 +31,9 @@ final class ScoringEngine
         // 3. Glucose alerts (whole rounded mg/dL, before pregnancy referral)
         $gMg = $in->glucoseMgdl();
         if ($gMg !== null) {
+            if ($gMg < $this->rules->severeLowAlertMgdl) {
+                return ScreeningResult::alert('severe_hypoglycemia', $v, $source);
+            }
             if ($gMg < $this->rules->lowAlertMgdl) {
                 return ScreeningResult::alert('hypoglycemia', $v, $source);
             }
@@ -60,35 +63,54 @@ final class ScoringEngine
         $tier = $score === null ? 0 : $this->rules->tierFor($score);
         $reasons = [];
 
-        // 6. Diagnostic override (applies regardless of lab age; HbA1c is never uncertain)
+        // 6. ADA Glucose & Diagnostic overrides (final tier = higher of DRID tier and override tier)
         $uncertain = $in->glucoseUncertain();
         $a1c10 = $in->hba1cTenths();
-        $inRange = ($gMg !== null && $gMg >= $this->rules->diagnosticFastingMgdl && !$uncertain)
-            || ($a1c10 !== null && $a1c10 >= $this->rules->diagnosticHba1cTenths)
-            || ($in->ogttOverall === $this->rules->diagnosticOgttOverall);
-
-        if ($inRange) {
-            $tier = max($tier, $this->rules->diagnosticMinTier);
-            $reasons[] = 'diagnostic_range';
-        }
-
-        // 7. Symptom escalation (+ provisional sudden_onset rule)
         $classicSet = array_values(array_unique(array_intersect($in->classicSymptoms, $this->rules->classicSymptomsCatalog)));
         $c = count($classicSet);
         $k = count(array_unique($in->supportingSymptoms));
+        $hasAnySymptoms = ($c >= 1) || ($k >= 1);
         $overrideNextStep = null;
 
-        if ($c >= 2) {
-            $tier = max($tier, 2);
-            $reasons[] = 'classic_symptoms';
-            if ($in->suddenOnset === true && $c >= $this->rules->suddenOnsetMinClassic) {
-                $tier = $this->rules->suddenOnsetTier;
+        $inDiagnostic = ($gMg !== null && $gMg >= $this->rules->diagnosticFastingMgdl && !$uncertain)
+            || ($a1c10 !== null && $a1c10 >= $this->rules->diagnosticHba1cTenths)
+            || ($in->ogttOverall === $this->rules->diagnosticOgttOverall);
+        $randomHighSymptoms = ($gMg !== null && $gMg >= $this->rules->randomWithSymptomsMgdl
+            && $in->fasted8h !== true
+            && $hasAnySymptoms);
+        $inPrediabetes = ($gMg !== null && $gMg >= $this->rules->fastingElevatedMgdl && $gMg < $this->rules->diagnosticFastingMgdl && !$uncertain)
+            || ($in->ogttOverall === $this->rules->ogttImpairedOverall);
+
+        if ($inDiagnostic) {
+            $tier = max($tier, $this->rules->diagnosticMinTier);
+            $reasons[] = 'diagnostic_range';
+        } elseif ($randomHighSymptoms) {
+            $tier = max($tier, $this->rules->randomWithSymptomsMinTier);
+            $reasons[] = 'random_high_with_symptoms';
+            if ($in->suddenOnset === true) {
+                $tier = $this->rules->randomSuddenOnsetTier;
                 $reasons[] = 'sudden_onset';
                 $overrideNextStep = $this->rules->suddenOnsetNextStepKey;
             }
-        } elseif ($c === 1 || $k >= 2) {
-            $tier = min($tier + 1, 3);
-            $reasons[] = 'symptoms';
+        } elseif ($inPrediabetes) {
+            $tier = max($tier, $this->rules->fastingElevatedMinTier);
+            $reasons[] = 'prediabetes_range';
+        }
+
+        // 7. Symptom escalation (+ provisional sudden_onset rule)
+        if (!$randomHighSymptoms) {
+            if ($c >= 2) {
+                $tier = max($tier, 2);
+                $reasons[] = 'classic_symptoms';
+                if ($in->suddenOnset === true && $c >= $this->rules->suddenOnsetMinClassic) {
+                    $tier = $this->rules->suddenOnsetTier;
+                    $reasons[] = 'sudden_onset';
+                    $overrideNextStep = $this->rules->suddenOnsetNextStepKey;
+                }
+            } elseif ($c === 1 || $k >= 2) {
+                $tier = min($tier + 1, 3);
+                $reasons[] = 'symptoms';
+            }
         }
 
         // 8. Confidence (High: lab_ok && n>=5; Medium: n>=5 || (lab_ok && n>=3); Low otherwise)

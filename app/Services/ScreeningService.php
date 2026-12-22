@@ -37,7 +37,7 @@ final class ScreeningService
         $ruleSet = $this->rules->currentRuleSet();
         $today = $evaluatedAt ?? CarbonImmutable::now();
 
-        // Check for recent completed diabetes-range OGTT to feed diagnostic override (Section 7)
+        // Check for completed OGTT to feed ADA diabetes (>=200 -> min High) or impaired (140-199 -> min Moderate) override
         $ogttOverall = $validatedAnswers['ogtt_overall'] ?? null;
         if ($ogttOverall === null) {
             $hasDiabetesOgtt = OgttTest::query()
@@ -47,6 +47,15 @@ final class ScreeningService
                 ->exists();
             if ($hasDiabetesOgtt) {
                 $ogttOverall = 'diabetes';
+            } else {
+                $hasImpairedOgtt = OgttTest::query()
+                    ->where('user_id', $user->id)
+                    ->where('status', 'completed')
+                    ->where('overall_category', 'prediabetes')
+                    ->exists();
+                if ($hasImpairedOgtt) {
+                    $ogttOverall = 'prediabetes';
+                }
             }
         }
 
