@@ -26,7 +26,7 @@ return [
 
     'allowed_headers' => ['Accept', 'Authorization', 'Content-Type', 'X-Requested-With'],
 
-    'exposed_headers' => [],
+    'exposed_headers' => ['X-Dreama-Export-Code', 'Content-Disposition'],
 
     'max_age' => 600,
 
